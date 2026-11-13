@@ -52,8 +52,8 @@ class PurchaseOrderController extends Controller
 
         PurchaseOrder::create($data);
 
-        return redirect()->route('purchase-order.show', $request->No_PO)
-            ->with('error', 'Purchase Order yang sudah memiliki Invoice tidak dapat diubah.');
+        return redirect()->route('purchase-order.index', $request->No_PO)
+            ->with('success', 'Barang berhasil ditambah.');
     }
 
     public function show(string $hash)
@@ -108,7 +108,7 @@ class PurchaseOrderController extends Controller
     
         $po->update($data);
 
-        return redirect()->route('purchase-order.show', $po->No_PO)
+        return redirect()->route('purchase-order.show', $hash)
             ->with('success', 'Purchase Order berhasil diperbarui.');
     }
 
@@ -164,7 +164,6 @@ class PurchaseOrderController extends Controller
 
     public function detailUpdate(Request $request, string $id, int $detailId)
     {
-        // dd("peler");
         $po = PurchaseOrder::where('No_PO', decode_id($id))->firstOrFail();
 
         $detail = DetailInvoice::where('id', (int)$detailId)

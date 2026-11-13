@@ -64,4 +64,9 @@ class Pegawai extends Authenticatable
             array_map(fn($j) => strtolower(trim($j)), $jabatan)
         );
     }
+
+    public function absensis()
+    {
+        return $this->hasMany(\App\Models\Absensi::class, 'Id_Pegawai', 'Id_Pegawai');
+    }
 }

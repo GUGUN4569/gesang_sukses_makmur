@@ -47,6 +47,11 @@ return [
             'driver'   => 'session',
             'provider' => 'pegawai',
         ],
+
+        'api' => [
+            'driver'   => 'jwt',
+            'provider' => 'pegawai',
+        ],
     ],
 
     /*

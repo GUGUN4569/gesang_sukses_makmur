@@ -253,7 +253,7 @@
                                    title="Edit">
                                     <i class="bi bi-pencil"></i>
                                 </a>
-                                <form action="{{ route('purchase-order.destroy', $po->No_PO) }}"
+                                <form action="{{ route('purchase-order.destroy', encode_id($po->No_PO)) }}"
                                       method="POST" class="d-inline"
                                       onsubmit="return confirm('Hapus PO ini?')">
                                     @csrf @method('DELETE')

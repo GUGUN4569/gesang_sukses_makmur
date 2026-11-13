@@ -9,6 +9,7 @@ use App\Http\Controllers\RekeningController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\IndexController;
+use App\Http\Controllers\AbsensiController;
 use App\Http\Controllers\SuratJalanController;
 use Illuminate\Support\Facades\Route;
 
@@ -49,6 +50,12 @@ Route::middleware('auth:pegawai')->group(function () {
     Route::middleware(['jabatan:Direksi,Pengemudi,Sekretaris,Manajer'])->group(function () {
         Route::resource('surat-jalan', SuratJalanController::class);
         Route::get('surat-jalan/{suratJalan}/print', [SuratJalanController::class, 'print'])->name('surat-jalan.print');
+    });
+
+    // ── Absensi (Direksi, Manajer, Sekretaris, Staf IT) ──────────────────
+    Route::middleware(['jabatan:Direksi,Manajer,Sekretaris,Staf IT'])->group(function () {
+        Route::resource('absensi', AbsensiController::class)->only(['index', 'show']);
+        Route::get('absensi-rekap', [AbsensiController::class, 'rekap'])->name('absensi.rekap');
     });
 
 });
