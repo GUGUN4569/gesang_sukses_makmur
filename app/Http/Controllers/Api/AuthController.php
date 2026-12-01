@@ -3,112 +3,112 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Pegawai;
+use App\Models\Absensi;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Tymon\JWTAuth\Facades\JWTAuth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
-class AuthController extends Controller
+class MachineReportController extends Controller
 {
-    /**
-     * Jabatan yang diizinkan mengakses API mobile.
-     */
-    private const JABATAN_DIIZINKAN = ['Staf', 'Staf IT', 'Pengemudi'];
-
-    // ── POST /api/auth/login ─────────────────────────────────────────────
-
-    public function login(Request $request): JsonResponse
+    // ── POST /api/reports ─────────────────────────────────────────────────
+    public function store(Request $request): JsonResponse
     {
-        $request->validate([
-            'Id_Pegawai' => ['required', 'string'],
-            'password'   => ['required', 'string'],
+        $validated = $request->validate([
+            'operator_id'    => ['required', 'string', 'exists:pegawais,Id_Pegawai'],
+            'machine_name'   => ['required', 'string', 'max:100'],
+            'shift'          => ['required', 'string', 'max:30'],
+            'machine_status' => ['required', 'string', 'max:50'],
+            'notes'          => ['nullable', 'string'],
+            'has_photo'      => ['required', 'boolean'],
+            'reported_at'    => ['required', 'integer'],
         ]);
 
-        // Cari pegawai berdasarkan Id_Pegawai
-        $pegawai = Pegawai::where('Id_Pegawai', $request->Id_Pegawai)->first();
+        $reportCode = 'RPT-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5));
+        $reportedAt = Carbon::createFromTimestampMs($validated['reported_at'], 'Asia/Jakarta');
 
-        if (! $pegawai || ! Hash::check($request->password, $pegawai->password)) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Id pegawai atau password salah.',
-            ], 401);
-        }
+        DB::transaction(function () use ($validated, $reportCode, $reportedAt) {
+            // 1. Simpan detail laporan ShiftSnap
+            DB::table('machine_reports')->insert([
+                'report_code'    => $reportCode,
+                'id_pegawai'     => $validated['operator_id'],
+                'machine_name'   => $validated['machine_name'],
+                'shift'          => $validated['shift'],
+                'machine_status' => $validated['machine_status'],
+                'notes'          => $validated['notes'] ?? '',
+                'has_photo'      => $validated['has_photo'],
+                'reported_at'    => $reportedAt,
+                'created_at'     => now(),
+                'updated_at'     => now(),
+            ]);
 
-        // Validasi jabatan — hanya Staf, Staf IT, Pengemudi
-        if (! in_array($pegawai->Jabatan, self::JABATAN_DIIZINKAN)) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Akun Anda tidak memiliki akses ke aplikasi mobile.',
-            ], 403);
-        }
-
-        $token = JWTAuth::fromUser($pegawai);
+            // 2. Catat juga ke tabel absensis agar tampil di Web AdminLTE
+            Absensi::create([
+                'Id_Pegawai' => $validated['operator_id'],
+                'tipe'       => 'masuk',
+                'waktu'      => $reportedAt,
+                'foto_path'  => null,
+                'latitude'   => 0.0000000,
+                'longitude'  => 0.0000000,
+                'keterangan' => "[ShiftSnap - {$reportCode}] {$validated['machine_name']} ({$validated['shift']}) - Status: {$validated['machine_status']}. " . ($validated['notes'] ?? ''),
+            ]);
+        });
 
         return response()->json([
-            'status'       => 'success',
-            'message'      => 'Login berhasil.',
-            'access_token' => $token,
-            'token_type'   => 'bearer',
-            'expires_in'   => auth('api')->factory()->getTTL() * 60,
-            'pegawai'      => [
-                'Id_Pegawai'   => $pegawai->Id_Pegawai,
-                'Nama_Pegawai' => $pegawai->Nama_Pegawai,
-                'Jabatan'      => $pegawai->Jabatan,
-            ],
+            'success'          => true,
+            'message'          => 'Laporan shift & absensi berhasil dicatat.',
+            'report_id'        => $reportCode,
+            'server_timestamp' => now()->toIso8601String(),
+        ], 201);
+    }
+
+    // ── GET /api/reports?operator_id=...&page=1&limit=20 ──────────────────
+    public function index(Request $request): JsonResponse
+    {
+        $operatorId = $request->query('operator_id');
+        $limit      = (int) $request->query('limit', 20);
+
+        $query = DB::table('machine_reports')->orderByDesc('reported_at');
+
+        if ($operatorId) {
+            $query->where('id_pegawai', $operatorId);
+        }
+
+        $reports = $query->paginate($limit);
+
+        $data = collect($reports->items())->map(fn ($item) => [
+            'success'          => true,
+            'message'          => "{$item->machine_name} ({$item->shift}) - {$item->machine_status}",
+            'report_id'        => $item->report_code,
+            'server_timestamp' => Carbon::parse($item->created_at)->toIso8601String(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data'    => $data,
         ]);
     }
 
-    // ── POST /api/auth/logout ────────────────────────────────────────────
-
-    public function logout(): JsonResponse
+    // ── GET /api/reports/{id} ─────────────────────────────────────────────
+    public function show(string $id): JsonResponse
     {
-        try {
-            JWTAuth::invalidate(JWTAuth::getToken());
-        } catch (\Throwable $e) {
-            // Token sudah tidak valid — tetap kembalikan sukses
-        }
+        $report = DB::table('machine_reports')->where('report_code', $id)->first();
 
-        return response()->json([
-            'status'  => 'success',
-            'message' => 'Logout berhasil.',
-        ]);
-    }
-
-    // ── GET /api/auth/me ─────────────────────────────────────────────────
-
-    public function me(): JsonResponse
-    {
-        $pegawai = auth('api')->user();
-
-        return response()->json([
-            'status'  => 'success',
-            'pegawai' => [
-                'Id_Pegawai'   => $pegawai->Id_Pegawai,
-                'Nama_Pegawai' => $pegawai->Nama_Pegawai,
-                'Jabatan'      => $pegawai->Jabatan,
-            ],
-        ]);
-    }
-
-    // ── POST /api/auth/refresh ───────────────────────────────────────────
-
-    public function refresh(): JsonResponse
-    {
-        try {
-            $newToken = JWTAuth::refresh(JWTAuth::getToken());
-        } catch (\Throwable $e) {
+        if (! $report) {
             return response()->json([
-                'status'  => 'error',
-                'message' => 'Token tidak dapat diperbarui.',
-            ], 401);
+                'success'          => false,
+                'message'          => 'Laporan tidak ditemukan.',
+                'report_id'        => $id,
+                'server_timestamp' => now()->toIso8601String(),
+            ], 404);
         }
 
         return response()->json([
-            'status'       => 'success',
-            'access_token' => $newToken,
-            'token_type'   => 'bearer',
-            'expires_in'   => auth('api')->factory()->getTTL() * 60,
+            'success'          => true,
+            'message'          => "{$report->machine_name} ({$report->shift}) - {$report->machine_status}",
+            'report_id'        => $report->report_code,
+            'server_timestamp' => Carbon::parse($report->created_at)->toIso8601String(),
         ]);
     }
 }
